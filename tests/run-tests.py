@@ -4,27 +4,23 @@
 Each fixture under tests/fixtures/<slug>.json pairs with the detection at
 detections/**/<slug>.yaml. The harness:
 
-1. Builds a Spark SQL `VALUES`-style CTE from the fixture's `should_match`
-   and `should_not_match` events, including a hidden `_label` column so we
-   can later assert which rows were matched.
+1. Builds a Spark SQL `events` CTE from the fixture's `should_match` and
+   `should_not_match` events. Nested fields use `named_struct(...)`.
+   Timestamps in the form `@now-<N>(s|m|h)` are emitted as
+   `CURRENT_TIMESTAMP() - INTERVAL N <unit>` so detections that filter on
+   recency pick them up.
 2. Rewrites `lakewatch.gold.<table>` references in the detection SQL to
    point at that CTE.
-3. Submits the rewritten query to the configured Databricks SQL warehouse
-   via the Statement Execution API.
-4. Asserts every `should_match` row is in the result and no `should_not_match`
-   row is.
+3. Wraps the rewritten detection SQL as a subquery so the harness's CTE
+   and any CTEs inside the detection coexist legally.
+4. Submits the query to a Databricks SQL warehouse via the Statement
+   Execution API. Runs once with only positive events (must fire) and
+   once with only negative events (must NOT fire).
 
 Required environment:
-- DATABRICKS_HOST           (or `LW_DATABRICKS_HOST`)
-- DATABRICKS_TOKEN          (PAT)
-- DATABRICKS_WAREHOUSE_ID   (a SQL warehouse the PAT can use)
-
-Locally, use the same workspace your CLI profile points at:
-    export DATABRICKS_HOST=$(awk '/lakewatch-lab/{flag=1;next} flag&&/databricks_host/{print $2;exit}' ~/.lwconf)
-    export DATABRICKS_TOKEN=$(awk '/lakewatch-lab/{flag=1;next} flag&&/token/{print $2;exit}' ~/.lwconf)
-    export DATABRICKS_WAREHOUSE_ID=<id>
-
-In CI those values come from repo secrets.
+- DATABRICKS_HOST
+- DATABRICKS_TOKEN (PAT)
+- DATABRICKS_WAREHOUSE_ID
 """
 from __future__ import annotations
 
@@ -45,6 +41,8 @@ except ImportError:
     raise SystemExit(2)
 
 GOLD_TABLE_RE = re.compile(r"lakewatch\.gold\.[A-Za-z_][A-Za-z0-9_]*")
+RELATIVE_TIME_RE = re.compile(r"^@now(?:-(\d+)([smh]))?$")
+UNIT_TO_INTERVAL = {"s": "SECOND", "m": "MINUTE", "h": "HOUR"}
 
 
 def to_spark_literal(value) -> str:
@@ -55,67 +53,67 @@ def to_spark_literal(value) -> str:
     if isinstance(value, (int, float)):
         return str(value)
     if isinstance(value, dict):
-        kvs = ", ".join(
-            f"'{k}', {to_spark_literal(v)}" for k, v in value.items()
-        )
+        kvs = ", ".join(f"'{k}', {to_spark_literal(v)}" for k, v in value.items())
         return f"named_struct({kvs})"
     if isinstance(value, list):
         items = ", ".join(to_spark_literal(v) for v in value)
         return f"array({items})"
-    text = str(value).replace("'", "''")
-    if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z", value):
-        return f"TIMESTAMP('{value}')"
-    return f"'{text}'"
+    if isinstance(value, str):
+        m = RELATIVE_TIME_RE.match(value)
+        if m:
+            n = m.group(1)
+            unit = m.group(2)
+            if n is None:
+                return "CURRENT_TIMESTAMP()"
+            return f"CURRENT_TIMESTAMP() - INTERVAL {int(n)} {UNIT_TO_INTERVAL[unit]}"
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z", value):
+            return f"TIMESTAMP('{value}')"
+        return "'" + value.replace("'", "''") + "'"
+    return "'" + str(value).replace("'", "''") + "'"
 
 
-def build_events_cte(events: list[dict]) -> str:
-    if not events:
-        raise ValueError("no events to build CTE from")
-    keys = list(events[0].keys())
-    rows = []
-    for label, ev_list in (("match", events),):
-        pass
-    rows = []
-    for label, ev in events:
-        cols = ", ".join(f"{to_spark_literal(ev.get(k))} AS {k}" for k in keys)
-        rows.append(f"SELECT '{label}' AS _label, {cols}")
-    return "WITH events AS (\n  " + "\n  UNION ALL\n  ".join(rows) + "\n)"
-
-
-def labelled_rows(fixture: dict) -> list[tuple[str, dict]]:
-    rows: list[tuple[str, dict]] = []
+def labelled(fixture: dict) -> list[tuple[str, dict]]:
+    out: list[tuple[str, dict]] = []
     for ev in fixture.get("should_match", []):
-        rows.append(("match", ev))
+        out.append(("match", ev))
     for ev in fixture.get("should_not_match", []):
-        rows.append(("nomatch", ev))
-    return rows
+        out.append(("nomatch", ev))
+    return out
 
 
-def keys_of(rows: list[tuple[str, dict]]) -> list[str]:
-    keys: list[str] = []
+def column_order(rows: list[tuple[str, dict]]) -> list[str]:
+    cols: list[str] = []
     seen: set[str] = set()
     for _, ev in rows:
         for k in ev.keys():
             if k not in seen:
+                cols.append(k)
                 seen.add(k)
-                keys.append(k)
-    return keys
+    return cols
 
 
-def build_cte(rows: list[tuple[str, dict]]) -> str:
-    keys = keys_of(rows)
+def cte_body(rows: list[tuple[str, dict]]) -> str:
+    cols = column_order(rows)
     selects: list[str] = []
     for label, ev in rows:
-        cols = ", ".join(f"{to_spark_literal(ev.get(k))} AS {k}" for k in keys)
-        selects.append(f"SELECT '{label}' AS _label, {cols}")
-    return "WITH events AS (\n  " + "\n  UNION ALL\n  ".join(selects) + "\n)"
+        cells = ", ".join(f"{to_spark_literal(ev.get(k))} AS {k}" for k in cols)
+        selects.append(f"SELECT '{label}' AS _label, {cells}")
+    return "\n  UNION ALL\n  ".join(selects)
 
 
-def execute_sql(client: WorkspaceClient, warehouse_id: str, sql: str) -> tuple[list[str], list[list]]:
+def rewrite_detection(detection_sql: str) -> str:
+    return GOLD_TABLE_RE.sub("events", detection_sql)
+
+
+def build_query(rows: list[tuple[str, dict]], detection_sql: str) -> str:
+    body = cte_body(rows)
+    inner = rewrite_detection(detection_sql)
+    return f"WITH events AS (\n  {body}\n)\nSELECT * FROM (\n{inner}\n)"
+
+
+def execute(client: WorkspaceClient, warehouse_id: str, sql: str) -> list[list]:
     resp = client.statement_execution.execute_statement(
-        statement=sql,
-        warehouse_id=warehouse_id,
-        wait_timeout="30s",
+        statement=sql, warehouse_id=warehouse_id, wait_timeout="30s"
     )
     statement_id = resp.statement_id
     while resp.status.state in (StatementState.PENDING, StatementState.RUNNING):
@@ -123,48 +121,27 @@ def execute_sql(client: WorkspaceClient, warehouse_id: str, sql: str) -> tuple[l
         resp = client.statement_execution.get_statement(statement_id)
     if resp.status.state != StatementState.SUCCEEDED:
         msg = resp.status.error.message if resp.status.error else "unknown"
-        raise RuntimeError(f"SQL failed ({resp.status.state}): {msg}\nSQL was:\n{sql}")
-    cols = [c.name for c in (resp.manifest.schema.columns or [])]
-    data = (resp.result.data_array if resp.result else None) or []
-    return cols, data
+        raise RuntimeError(f"SQL failed ({resp.status.state}): {msg}\n--- SQL ---\n{sql}")
+    return (resp.result.data_array if resp.result else None) or []
 
 
 def run_one(client: WorkspaceClient, warehouse_id: str, detection_path: Path, fixture_path: Path) -> list[str]:
     detection = yaml.safe_load(detection_path.read_text())
     fixture = json.loads(fixture_path.read_text())
-    rows = labelled_rows(fixture)
-    if not [r for r in rows if r[0] == "match"]:
+    rows = labelled(fixture)
+    pos = [r for r in rows if r[0] == "match"]
+    neg = [r for r in rows if r[0] == "nomatch"]
+    if not pos:
         return [f"{fixture_path}: no should_match events"]
-    if not [r for r in rows if r[0] == "nomatch"]:
-        return [f"{fixture_path}: no should_not_match events"]
+    if not neg:
+        return [f"{fixture_path}: no should_not_match events (negative test required)"]
 
     detection_sql = detection["spec"]["input"]["batch"]["sql"]
-    rewritten = GOLD_TABLE_RE.sub("events", detection_sql)
-    cte = build_cte(rows)
-
-    # The detection SELECT is the test query; we wrap it in an outer SELECT
-    # that joins back to the CTE to reveal which labels matched.
-    inner = (
-        f"SELECT * FROM ({rewritten}) AS detection_output"
-    )
-    test_sql = f"{cte}\nSELECT _label, COUNT(*) AS hits FROM events INNER JOIN ({rewritten}) AS d ON 1=1 GROUP BY _label ORDER BY _label"
-
-    # Simpler: count distinct labels that were matched. We don't try to
-    # join individual rows back, since aggregate detections (HAVING) match
-    # the *group* not the originating event. Instead we run two queries:
-    # one with only the positive events, one with only the negatives, and
-    # check that the positive run yields at least one row and the negative
-    # run yields none.
-    pos_only = [r for r in rows if r[0] == "match"]
-    neg_only = [r for r in rows if r[0] == "nomatch"]
-
-    def query_for(subset: list[tuple[str, dict]]) -> str:
-        return build_cte(subset) + "\n" + rewritten
-
     errs: list[str] = []
+
     try:
-        _, pos_data = execute_sql(client, warehouse_id, query_for(pos_only))
-        if not pos_data:
+        result = execute(client, warehouse_id, build_query(pos, detection_sql))
+        if not result:
             errs.append(
                 f"{detection_path}: positive fixture produced 0 matches "
                 "(detection failed to fire on events that should match)"
@@ -173,10 +150,10 @@ def run_one(client: WorkspaceClient, warehouse_id: str, detection_path: Path, fi
         errs.append(f"{detection_path}: positive run failed: {exc}")
 
     try:
-        _, neg_data = execute_sql(client, warehouse_id, query_for(neg_only))
-        if neg_data:
+        result = execute(client, warehouse_id, build_query(neg, detection_sql))
+        if result:
             errs.append(
-                f"{detection_path}: negative fixture produced {len(neg_data)} matches "
+                f"{detection_path}: negative fixture produced {len(result)} matches "
                 "(detection fired on events that should NOT match)"
             )
     except RuntimeError as exc:
@@ -191,7 +168,7 @@ def main() -> int:
         print("no fixtures yet, skipping")
         return 0
 
-    host = os.environ.get("DATABRICKS_HOST") or os.environ.get("LW_DATABRICKS_HOST")
+    host = os.environ.get("DATABRICKS_HOST")
     token = os.environ.get("DATABRICKS_TOKEN")
     warehouse = os.environ.get("DATABRICKS_WAREHOUSE_ID")
     if not (host and token and warehouse):
