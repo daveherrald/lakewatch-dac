@@ -1,0 +1,28 @@
+#!/bin/bash
+# Shell launched by VHS for every recording. Sets a clean prompt + interactive
+# comments without needing visible setup commands inside the tape.
+DIR="$(cd "$(dirname "$0")" && pwd)"
+export ZDOTDIR="$DIR"
+export PROMPT='%F{cyan}lakewatch%f $ '
+export PS1='%F{cyan}lakewatch%f $ '
+export PS2='%F{cyan}lakewatch%f $ '
+export RPROMPT=''
+unset HISTFILE
+
+# Make Databricks env vars available to scenes that run `make test`
+# without typing the export commands on camera. Source them from the
+# Lakewatch CLI profile so the harness works wherever the CLI is set up.
+if [ -z "${DATABRICKS_HOST:-}" ] && [ -f "$HOME/.lwconf" ]; then
+  default_profile=$(awk '/^default_profile:/{print $2}' "$HOME/.lwconf")
+  : "${LW_PROFILE:=$default_profile}"
+  export DATABRICKS_HOST=$(awk -v p="$LW_PROFILE" '
+    $0 ~ "^    " p ":" {f=1; next}
+    f && /databricks_host:/ {print $2; exit}
+  ' "$HOME/.lwconf")
+  export DATABRICKS_TOKEN=$(awk -v p="$LW_PROFILE" '
+    $0 ~ "^    " p ":" {f=1; next}
+    f && /token:/ {print $2; exit}
+  ' "$HOME/.lwconf")
+fi
+
+exec /bin/zsh -i
