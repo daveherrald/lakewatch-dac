@@ -25,7 +25,8 @@ png_to_mp4() {
     "${COMMON[@]}" -t "$seconds" "$mp4"
 }
 
-# Order matches DEMO.md (1..11). 7 and 9 are static placeholders.
+# Order matches DEMO.md. The two browser scenes (CI green PR comment,
+# prod approval click) are filmed separately and stitched in by hand.
 order=(
   "01-overview:gif"
   "02-existing-detection:gif"
@@ -33,9 +34,7 @@ order=(
   "04-test:gif"
   "05-coverage:gif"
   "06-broken-pr:gif"
-  "07-ci-green:placeholder"
   "08-merge-deploy:gif"
-  "09-prod-approval:placeholder"
   "10-drift:gif"
   "11-rollback:gif"
 )
