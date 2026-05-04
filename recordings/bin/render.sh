@@ -17,6 +17,9 @@ export PATH="$PWD/recordings/bin:$PATH"
 
 phase() { echo; echo "=== $* ==="; }
 
+phase "clean local artifacts so the tree scene is uncluttered"
+find . -name __pycache__ -type d -prune -exec rm -rf {} +
+
 phase "teardown any prior demo state"
 ./demo/teardown-demo-state.sh "$PROFILE" || true
 

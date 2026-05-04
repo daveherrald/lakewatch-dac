@@ -19,7 +19,7 @@ Hide
 Show
 
 Sleep 700ms
-Type "tree -L 2 -I __pycache__ detections lib tests .github"
+Type "tree -L 2 detections lib tests .github"
 Sleep 300ms
 Enter
 Sleep 7000ms
