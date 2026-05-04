@@ -8,7 +8,7 @@ Require bat
 Require make
 
 Set Shell "zsh"
-Set FontSize 16
+Set FontSize 22
 Set Width 2000
 Set Height 1100
 Set Theme "Catppuccin Mocha"

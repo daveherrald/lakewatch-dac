@@ -7,7 +7,7 @@ Require zsh
 Require bat
 
 Set Shell "zsh"
-Set FontSize 16
+Set FontSize 22
 Set Width 2000
 Set Height 1100
 Set Theme "Catppuccin Mocha"
@@ -18,7 +18,7 @@ Hide
 Show
 
 Sleep 700ms
-Type "bat detections/credential-access/password-spraying.yaml"
+Type "bat detections/credential-access/password-spraying.yaml | head -32"
 Sleep 300ms
 Enter
 Sleep 14000ms

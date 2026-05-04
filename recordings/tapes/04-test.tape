@@ -8,7 +8,7 @@ Require bat
 Require make
 
 Set Shell "zsh"
-Set FontSize 16
+Set FontSize 22
 Set Width 2000
 Set Height 1100
 Set Theme "Catppuccin Mocha"
@@ -19,7 +19,7 @@ Hide
 Show
 
 Sleep 700ms
-Type "bat tests/fixtures/password-spraying.json | head -40"
+Type "bat tests/fixtures/password-spraying.json | head -22"
 Sleep 300ms
 Enter
 Sleep 10000ms
