@@ -36,6 +36,7 @@ order=(
   "06-broken-pr:gif"
   "08-merge-deploy:gif"
   "10-drift:gif"
+  "10b-untracked:gif"
   "11-rollback:gif"
 )
 

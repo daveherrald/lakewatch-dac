@@ -48,3 +48,8 @@ lakewatch --profile "$profile" apply "$tmp/rule.yaml" >/dev/null
 echo "[setup] $rule_id is now schedule.enabled=false in the workspace"
 echo "[setup] Git still says enabled=true; drift-check will surface this"
 rm -rf "$tmp"
+
+echo "[setup] creating an untracked rule via the API (simulates UI click-create)"
+lakewatch --profile "$profile" apply demo/rogue-rule-example.yaml >/dev/null
+echo "[setup] 'AdHoc: oncall-noisy-suppress-temp' now exists in the workspace"
+echo "[setup] no source YAML in detections/; untracked-check will surface this"

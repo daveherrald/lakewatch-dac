@@ -1,0 +1,28 @@
+# Pre-existing workspace rules from before Detection-as-Code adoption.
+# Touched once during onboarding; kept here so untracked-check ignores them.
+# Newly created rules will not match this list and will fire the check.
+
+anomalous_user_agent_change
+anomalous_user_agent_change_260413132932462
+anomalous_user_agent_change_260413132939145
+anomalous_user_agent_change_260413132944276
+Credential Access: Impossible Travel
+credential_replay_attack
+credential_replay_attack_260413132926128
+credential_stuffing_high_failure
+credential_stuffing_high_failure_260413132918486
+data_security_finding
+data_security_finding_260413132854618
+detection_finding
+detection_finding_260413132850353
+impossible_travel_login
+impossible_travel_login_260413132913341
+incident_finding
+incident_finding_260413132845690
+password_spraying_detection
+password_spraying_detection_260413132909044
+secret_scanner_user_agent
+secret_scanner_user_agent_260413132859659
+Suspicious CScript.exe Activity
+vulnerability_finding
+vulnerability_finding_260413132839007

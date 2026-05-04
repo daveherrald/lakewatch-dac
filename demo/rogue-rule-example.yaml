@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: Rule
+metadata:
+  displayName: "AdHoc: oncall-noisy-suppress-temp"
+  comment: "Quick suppression rule a tired analyst threw together at 2am."
+spec:
+  metadata:
+    severity: High
+    fidelity: Investigative
+    category: Behavioral
+    mitre:
+      - taxonomy: Enterprise
+        techniqueId: T1110.003
+  schedule:
+    atLeastEvery: 10m
+    enabled: true
+  input:
+    batch:
+      sql: |
+        WITH window AS (
+          SELECT
+            time,
+            actor.user.name AS user_name,
+            src_endpoint.ip AS src_ip,
+            activity_name,
+            status
+          FROM lakewatch.gold.authentication
+          WHERE time > CURRENT_TIMESTAMP() - INTERVAL 30 MINUTE
+            AND activity_name = 'Logon'
+            AND status = 'Failure'
+        )
+        SELECT
+          src_ip,
+          MIN(time) AS first_seen,
+          MAX(time) AS last_seen,
+          COUNT(DISTINCT user_name) AS distinct_users,
+          COUNT(*) AS failed_attempts
+        FROM window
+        WHERE src_ip IS NOT NULL
+        GROUP BY src_ip
+        HAVING COUNT(DISTINCT user_name) >= 10
+           AND COUNT(*) >= 25
+  output:
+    summary: "Password spraying suspected from {src_ip}, {distinct_users} users in 30m"
+    context:
+      src_ip: "{src_ip}"
+      distinct_users: "{distinct_users}"
+      failed_attempts: "{failed_attempts}"
+      window_start: "{first_seen}"
+      window_end: "{last_seen}"
