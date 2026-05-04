@@ -6,14 +6,11 @@ set -euo pipefail
 profile="${1:?usage: teardown-demo-state.sh <profile>}"
 cd "$(dirname "$0")/.."
 
-# Build the list of displayNames this repo manages, plus the manually
-# edited variant we created during setup, then delete each one.
-managed=$(find detections -name '*.yaml' -exec yq '.metadata.displayName' {} \; 2>/dev/null \
-          || find detections -name '*.yaml' -exec python3 -c "
+# Build the list of displayNames this repo manages.
+managed=$(find detections -name '*.yaml' -exec python3 -c "
 import sys, yaml
 print(yaml.safe_load(open(sys.argv[1]))['metadata']['displayName'])
 " {} \;)
-managed_plus_edited=$(printf '%s\n%s' "$managed" "Credential Access: Credential Stuffing High Failure (manually edited)")
 
 while IFS= read -r name; do
   [ -z "$name" ] && continue
@@ -23,6 +20,6 @@ while IFS= read -r name; do
     echo "[teardown] deleting $rl ($name)"
     lakewatch --profile "$profile" delete rule "$rl" >/dev/null || true
   fi
-done <<< "$managed_plus_edited"
+done <<< "$managed"
 
 echo "[teardown] done"

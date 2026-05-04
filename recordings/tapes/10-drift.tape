@@ -1,10 +1,12 @@
-# Detection-as-Code: drift detection on apply
-# Someone manually edited a rule in the workspace. The apply restores Git as truth.
+# Detection-as-Code: drift detection on the workspace
+# An analyst disabled a rule in the UI. drift-check catches it.
+# Re-applying from Git restores the canonical state.
 
 Output recordings/gifs/10-drift.gif
 
 Require zsh
 Require lakewatch
+Require make
 
 Set Shell "zsh"
 Set FontSize 16
@@ -18,19 +20,19 @@ Hide
 Show
 
 Sleep 700ms
-Type "# A workspace rule was manually edited out-of-band"
+Type "# Compare every detection in the repo against the workspace"
 Enter
 Sleep 800ms
-Type "lakewatch --profile lakewatch-lab list rule | grep 'manually edited'"
+Type "make drift-check ENV=lakewatch-lab"
 Sleep 300ms
 Enter
-Sleep 8000ms
+Sleep 12000ms
 
 Type "clear"
 Enter
 Sleep 700ms
 
-Type "# Re-applying from Git restores the canonical version"
+Type "# Re-apply from Git restores the canonical schedule"
 Enter
 Sleep 800ms
 Type "./lib/apply-env.sh lakewatch-lab"
@@ -42,7 +44,7 @@ Type "clear"
 Enter
 Sleep 700ms
 
-Type "lakewatch --profile lakewatch-lab list rule | grep -E 'Credential Stuffing|manually edited'"
+Type "make drift-check ENV=lakewatch-lab"
 Sleep 300ms
 Enter
-Sleep 8000ms
+Sleep 10000ms

@@ -1,12 +1,13 @@
 PY := python3
 
-.PHONY: help validate coverage deploy clean
+.PHONY: help validate coverage deploy drift-check clean
 
 help:
-	@echo "make validate           # schema + lint every detection"
-	@echo "make coverage           # ATT&CK coverage table to stdout"
-	@echo "make test               # run detection unit tests"
-	@echo "make deploy ENV=dev     # apply every detection to a profile"
+	@echo "make validate              # schema + lint every detection"
+	@echo "make coverage              # ATT&CK coverage table to stdout"
+	@echo "make test                  # run detection unit tests"
+	@echo "make deploy ENV=dev        # apply every detection to a profile"
+	@echo "make drift-check ENV=dev   # diff workspace state against detections/"
 
 validate:
 	$(PY) lib/validate-detection.py detections/
@@ -22,6 +23,12 @@ ifndef ENV
 	$(error ENV is required. Usage: make deploy ENV=dev)
 endif
 	./lib/apply-env.sh $(ENV)
+
+drift-check:
+ifndef ENV
+	$(error ENV is required. Usage: make drift-check ENV=dev)
+endif
+	$(PY) lib/drift-check.py $(ENV)
 
 clean:
 	find . -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true

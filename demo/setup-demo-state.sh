@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # Pre-stage the workspace so the demo's drift-detection scene has
-# something to show.
+# something realistic to show.
 #
 # What this does:
-#   1. Applies all current detections to the workspace via the dev profile.
-#   2. Then mutates one rule's displayName by appending " (manually edited)"
-#      directly via the Lakewatch API. This simulates an out-of-band change
-#      a panicked operator might make at 2am, exactly the scenario the
-#      drift check should catch.
+#   1. Applies all current detections to the workspace via apply-env.
+#   2. Disables one rule's schedule directly via the Lakewatch API. This
+#      simulates the most common real-world drift scenario: an analyst
+#      pages at 2am, opens the UI, and turns the noisy rule off.
 #
 # Usage:
-#   demo/setup-demo-state.sh dev
+#   demo/setup-demo-state.sh <profile>
 #
 # Run demo/teardown-demo-state.sh after filming to undo.
 set -euo pipefail
@@ -21,25 +20,28 @@ cd "$(dirname "$0")/.."
 echo "[setup] applying every detection to '$profile'"
 ./lib/apply-env.sh "$profile"
 
-# Find the credential-stuffing rule and rename it in-place so the diff
-# shows up.
-echo "[setup] introducing a manual displayName change to simulate drift"
+target_display="Credential Access: Credential Stuffing High Failure"
+echo "[setup] disabling '$target_display' to simulate an out-of-band edit"
+
 rule_id=$(lakewatch --profile "$profile" list rule --output json \
-  | jq -r '.items[] | select(.metadata.displayName == "Credential Access: Credential Stuffing High Failure") | .metadata.name')
+  | jq -r --arg d "$target_display" '.items[] | select(.metadata.displayName == $d) | .metadata.name')
 
 if [ -z "$rule_id" ]; then
-  echo "[setup] could not find credential-stuffing rule to mutate; bailing"
+  echo "[setup] could not find '$target_display' to disable; bailing"
   exit 1
 fi
 
-# Pull current state, mutate the displayName, push back.
 tmp=$(mktemp -d)
 lakewatch --profile "$profile" get rule "$rule_id" > "$tmp/rule.yaml"
-sed -i.bak \
-  's/displayName: "Credential Access: Credential Stuffing High Failure"/displayName: "Credential Access: Credential Stuffing High Failure (manually edited)"/' \
-  "$tmp/rule.yaml"
+python3 - "$tmp/rule.yaml" <<'PY'
+import sys, yaml
+p = sys.argv[1]
+y = yaml.safe_load(open(p))
+y["spec"]["schedule"]["enabled"] = False
+yaml.safe_dump(y, open(p, "w"), sort_keys=False)
+PY
 
 lakewatch --profile "$profile" apply "$tmp/rule.yaml" >/dev/null
-echo "[setup] mutated $rule_id -- displayName now contains '(manually edited)'"
-echo "[setup] the drift check in deploy-prod.yml will surface this"
+echo "[setup] $rule_id is now schedule.enabled=false in the workspace"
+echo "[setup] Git still says enabled=true; drift-check will surface this"
 rm -rf "$tmp"
