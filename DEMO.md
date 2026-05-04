@@ -161,20 +161,44 @@ diff <(jq -r '.items[].metadata.displayName' before.json | sort) \
      <(jq -r '.items[].metadata.displayName' after.json | sort)
 ```
 
-### 10, drift detection on prod (35s)
+### 10, drift detection with grace (45s)
 
 `recordings/tapes/10-drift.tape`
 
-The pre-flight script left the workspace's credential-stuffing rule
-with a manually edited displayName. Show it:
+`setup-demo-state.sh` disables `Credential Access: Credential Stuffing
+High Failure` in the workspace as a trusted user (simulating an on-call
+turning off a noisy rule at 2am).
 
 ```bash
-lakewatch list rule | grep "manually edited"
-gh workflow run deploy-prod.yml -f git_sha=$(git rev-parse main)
-# After approval and apply:
-lakewatch list rule | grep -E "Credential Stuffing|manually edited"
-# The 'manually edited' variant is gone; the repo's authoritative copy
-# is back.
+make touch-check ENV=lakewatch-lab
+# touch-check reports "1 edit" with [GRACE: dave.herrald@... expires X],
+# exits 0 because the user is in .lakewatch/grace-policy.yaml.
+
+make drift-check ENV=lakewatch-lab
+# drift-check shows spec.schedule.enabled: workspace=False git=True with
+# the same [GRACE] tag, exits 0.
+
+./lib/apply-env.sh lakewatch-lab
+# apply-env logs [skip] for the in-grace rule, applies the others.
+# After the 8h window the next apply would overwrite the on-call's edit.
+```
+
+### 10b, untracked rule (35s)
+
+`recordings/tapes/10b-untracked.tape`
+
+`setup-demo-state.sh` also created an `AdHoc:` rule directly in the
+workspace (simulating UI click-create). `untracked-check` finds it.
+
+```bash
+make untracked-check ENV=lakewatch-lab
+# Lists the rl-id and displayName of every workspace rule with no source
+# YAML. Suggests import / delete / add-to-ignore.
+
+RULE_ID=$(command lakewatch --profile lakewatch-lab list rule | grep 'AdHoc' | awk '{print $2}')
+lakewatch --profile lakewatch-lab delete rule $RULE_ID
+make untracked-check ENV=lakewatch-lab
+# ok: every workspace rule has a source YAML in detections/
 ```
 
 ### 11, rollback (30s)

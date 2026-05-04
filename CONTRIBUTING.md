@@ -60,9 +60,13 @@ A fixture lives at `tests/fixtures/<detection-slug>.json` and contains:
 }
 ```
 
-`tests/run-tests.py` loads each fixture, runs the detection's SQL through
-DuckDB against an in-memory table built from the fixture events, and
-checks that the rule's WHERE/HAVING clauses select the expected rows.
+`tests/run-tests.py` loads each fixture, builds a Spark `events` CTE from
+the rows, rewrites `lakewatch.gold.<table>` references in the detection
+SQL to point at the CTE, and submits the query to a Databricks SQL
+warehouse via the Statement Execution API. Same engine that runs the
+rule in production, so struct paths and Spark built-ins behave correctly.
+The harness runs the rule once with only positive events (must fire) and
+once with only negative events (must not).
 
 A detection cannot be merged without at least one positive and one
 negative fixture event.
