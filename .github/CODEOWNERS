@@ -1,0 +1,9 @@
+# All detection content needs sign-off from the detection-engineering team.
+detections/                   @daveherrald
+lib/                          @daveherrald
+.github/workflows/            @daveherrald
+.lakewatch/                   @daveherrald
+
+# README + CONTRIBUTING are looser; tech writers can edit.
+README.md
+CONTRIBUTING.md

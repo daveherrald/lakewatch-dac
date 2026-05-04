@@ -1,0 +1,60 @@
+apiVersion: v1
+kind: Rule
+metadata:
+  displayName: "Lateral Movement: Anomalous RDP Source"
+  comment: "Successful RDP logon from a src_ip that has never authenticated as this user in the last 30 days."
+spec:
+  metadata:
+    severity: Medium
+    fidelity: Investigative
+    category: Behavioral
+    mitre:
+      - taxonomy: Enterprise
+        techniqueId: T1021.001
+  schedule:
+    atLeastEvery: 30m
+    enabled: true
+  input:
+    batch:
+      sql: |
+        WITH baseline AS (
+          SELECT
+            actor.user.name AS user_name,
+            collect_set(src_endpoint.ip) AS known_src_ips
+          FROM lakewatch.gold.authentication
+          WHERE time BETWEEN CURRENT_TIMESTAMP() - INTERVAL 30 DAY
+                          AND CURRENT_TIMESTAMP() - INTERVAL 1 HOUR
+            AND activity_name = 'Logon'
+            AND status = 'Success'
+            AND auth_protocol = 'RDP'
+          GROUP BY actor.user.name
+        ),
+        recent AS (
+          SELECT
+            time,
+            actor.user.name AS user_name,
+            src_endpoint.ip AS src_ip,
+            device.hostname AS dst_hostname
+          FROM lakewatch.gold.authentication
+          WHERE time > CURRENT_TIMESTAMP() - INTERVAL 1 HOUR
+            AND activity_name = 'Logon'
+            AND status = 'Success'
+            AND auth_protocol = 'RDP'
+        )
+        SELECT
+          r.time,
+          r.user_name,
+          r.src_ip,
+          r.dst_hostname
+        FROM recent r
+        LEFT JOIN baseline b
+          ON r.user_name = b.user_name
+        WHERE r.src_ip IS NOT NULL
+          AND (b.known_src_ips IS NULL
+               OR NOT array_contains(b.known_src_ips, r.src_ip))
+  output:
+    summary: "First-seen RDP src for {user_name}: {src_ip} -> {dst_hostname}"
+    context:
+      user_name: "{user_name}"
+      src_ip: "{src_ip}"
+      dst_hostname: "{dst_hostname}"

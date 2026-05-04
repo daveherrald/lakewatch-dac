@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: Rule
+metadata:
+  displayName: "Execution: Suspicious CScript Activity"
+  comment: "cscript.exe launching from an unusual path or with explicit engine flags often indicates LOLBIN abuse."
+spec:
+  metadata:
+    severity: Medium
+    fidelity: Development
+    category: Static Signature
+    mitre:
+      - taxonomy: Enterprise
+        techniqueId: T1059.005
+      - taxonomy: Enterprise
+        techniqueId: T1564.004
+  schedule:
+    atLeastEvery: 10m
+    enabled: true
+  input:
+    batch:
+      sql: |
+        SELECT
+          time,
+          device.hostname AS hostname,
+          process.name AS process_name,
+          process.cmd_line AS cmd_line,
+          process.file.path AS process_path,
+          process.user.name AS run_as_user,
+          actor.process.name AS parent_process_name,
+          actor.process.cmd_line AS parent_cmd_line
+        FROM lakewatch.gold.process_activity
+        WHERE time > CURRENT_TIMESTAMP() - INTERVAL 15 MINUTE
+          AND activity_name = 'Launch'
+          AND lower(process.name) = 'cscript.exe'
+          AND (
+                lower(process.file.path) NOT LIKE '%\\windows\\system32\\cscript.exe'
+             OR process.cmd_line RLIKE '(?i)//e:(vbscript|jscript)'
+             OR process.cmd_line RLIKE ':[^\\\\].*\\.(vbs|js|vbe|jse|wsf|wsh)'
+          )
+  output:
+    summary: "Suspicious cscript on {hostname}: {cmd_line}"
+    context:
+      hostname: "{hostname}"
+      cmd_line: "{cmd_line}"
+      process_path: "{process_path}"
+      run_as_user: "{run_as_user}"
+      parent_process_name: "{parent_process_name}"
+      parent_cmd_line: "{parent_cmd_line}"

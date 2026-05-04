@@ -1,0 +1,43 @@
+name: deploy-dev
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'detections/**'
+      - '.github/workflows/deploy-dev.yml'
+      - 'lib/apply-env.sh'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Lakewatch CLI
+        run: |
+          curl -fsSL https://get.lakewatch.com/cli/linux/amd64/lakewatch -o /usr/local/bin/lakewatch
+          sudo chmod +x /usr/local/bin/lakewatch
+          lakewatch version
+
+      - name: Configure dev profile
+        env:
+          DATABRICKS_HOST: ${{ secrets.DEV_DATABRICKS_HOST }}
+          DATABRICKS_PAT: ${{ secrets.DEV_DATABRICKS_PAT }}
+        run: |
+          lakewatch profile add dev --host "$DATABRICKS_HOST" --pat "$DATABRICKS_PAT" --set-default
+
+      - name: Apply detections
+        run: |
+          lib/apply-env.sh dev
+
+      - name: Sanity check
+        run: |
+          lakewatch --profile dev list rule | grep -E '(Logon|RDP|Egress|cscript|stuffing)' || \
+            { echo "no expected detections found in dev workspace"; exit 1; }

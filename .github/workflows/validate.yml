@@ -1,0 +1,57 @@
+name: validate
+
+on:
+  pull_request:
+    paths:
+      - 'detections/**'
+      - 'lib/**'
+      - '.github/workflows/validate.yml'
+  push:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyyaml
+
+      - name: Lint detection YAML structure and schema
+        run: |
+          python lib/validate-detection.py detections/
+
+      - name: Render ATT&CK coverage
+        run: |
+          python lib/render-mitre-coverage.py | tee coverage.md
+
+      - name: Comment ATT&CK coverage on PR
+        if: github.event_name == 'pull_request'
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          path: coverage.md
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyyaml duckdb
+
+      - name: Run detection unit tests
+        run: |
+          python tests/run-tests.py

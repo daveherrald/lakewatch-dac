@@ -1,0 +1,19 @@
+# Environment -> Lakewatch workspace mapping.
+# The CLI authenticates with the corresponding GitHub repo secret.
+#
+# Local developers should run `lakewatch profile add dev --host <url> --pat <pat>`
+# once and not commit the resulting ~/.lwconf.
+
+environments:
+  dev:
+    host: https://dbc-1431d1cf-ddb8.cloud.databricks.com
+    secret_name: DEV_DATABRICKS_PAT
+    notes: "Lab workspace. Auto-applies on merge to main."
+  prod:
+    host: https://dbc-1431d1cf-ddb8.cloud.databricks.com   # placeholder, swap when prod is live
+    secret_name: PROD_DATABRICKS_PAT
+    notes: |
+      Production workspace. Manual workflow_dispatch only, gated by the
+      'production' GitHub Environment (requires security-team approval).
+      Currently points at the lab workspace as a placeholder; flip to the
+      real production URL when prod is provisioned.

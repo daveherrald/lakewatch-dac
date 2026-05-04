@@ -1,0 +1,63 @@
+name: deploy-prod
+
+on:
+  workflow_dispatch:
+    inputs:
+      git_sha:
+        description: "Commit SHA on main to deploy (defaults to latest)"
+        required: false
+        default: ""
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # The 'production' GitHub Environment is configured in repo settings
+    # to require manual approval from a security-team reviewer before any
+    # job in this workflow runs.
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.git_sha || github.ref }}
+
+      - name: Install Lakewatch CLI
+        run: |
+          curl -fsSL https://get.lakewatch.com/cli/linux/amd64/lakewatch -o /usr/local/bin/lakewatch
+          sudo chmod +x /usr/local/bin/lakewatch
+          lakewatch version
+
+      - name: Configure prod profile
+        env:
+          DATABRICKS_HOST: ${{ secrets.PROD_DATABRICKS_HOST }}
+          DATABRICKS_PAT: ${{ secrets.PROD_DATABRICKS_PAT }}
+        run: |
+          lakewatch profile add prod --host "$DATABRICKS_HOST" --pat "$DATABRICKS_PAT" --set-default
+
+      - name: Snapshot current prod state
+        run: |
+          mkdir -p /tmp/snapshot
+          lakewatch --profile prod list rule --output json > /tmp/snapshot/before.json
+          echo "Captured pre-deploy snapshot of $(jq '.items | length' /tmp/snapshot/before.json) rules"
+
+      - name: Apply detections
+        run: |
+          lib/apply-env.sh prod
+
+      - name: Diff after deploy
+        run: |
+          lakewatch --profile prod list rule --output json > /tmp/snapshot/after.json
+          jq -r '.items[].metadata.displayName' /tmp/snapshot/before.json | sort > /tmp/snapshot/before.txt
+          jq -r '.items[].metadata.displayName' /tmp/snapshot/after.json | sort > /tmp/snapshot/after.txt
+          echo "Added or modified:"
+          comm -13 /tmp/snapshot/before.txt /tmp/snapshot/after.txt || true
+
+      - name: Upload snapshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: prod-snapshot-${{ github.run_id }}
+          path: /tmp/snapshot/
+          retention-days: 90
