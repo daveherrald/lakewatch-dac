@@ -3,3 +3,10 @@
 __pycache__/
 *.pyc
 .venv/
+
+# Written by apply-env.sh after every successful apply. Holds the
+# post-apply metadata.version per rule so touch-check.py can spot
+# out-of-band edits. In real CI you would either commit this back to
+# main after a deploy, or store it as remote state (S3 / similar).
+# For this template repo the file is local-only.
+.lakewatch/applied-versions.json

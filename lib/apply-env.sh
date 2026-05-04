@@ -59,5 +59,24 @@ if [ ${#failed[@]} -ne 0 ]; then
   exit 1
 fi
 
+# Snapshot post-apply versions so touch-check.py can spot UI edits later.
+# Only the rules this repo manages — other workspace rules are not our concern.
+managed_displays=$(find detections -name '*.yaml' -exec python3 -c "
+import sys, yaml
+print(yaml.safe_load(open(sys.argv[1]))['metadata']['displayName'])
+" {} \; | jq -R -s 'split("\n") | map(select(length > 0))')
+
+state_file=".lakewatch/applied-versions.json"
+mkdir -p "$(dirname "$state_file")"
+lakewatch --profile "$profile" list rule --output json \
+  | jq --argjson managed "$managed_displays" \
+       '{ profile: "'"$profile"'",
+          generated_at: (now | todate),
+          rules: ([.items[]?
+                   | select(.metadata.displayName as $d | $managed | index($d))
+                   | {(.metadata.displayName): .metadata.version}]
+                  | add // {}) }' > "$state_file"
+echo "[apply] wrote $state_file"
+
 echo
 echo "Applied $(find detections -name '*.yaml' | wc -l | tr -d ' ') detections to '$profile'."

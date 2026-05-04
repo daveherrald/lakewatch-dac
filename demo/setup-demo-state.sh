@@ -38,6 +38,9 @@ import sys, yaml
 p = sys.argv[1]
 y = yaml.safe_load(open(p))
 y["spec"]["schedule"]["enabled"] = False
+# Lakewatch's apply uses metadata.version as an optimistic lock; strip it
+# so the edit lands without racing against in-flight changes.
+y.get("metadata", {}).pop("version", None)
 yaml.safe_dump(y, open(p, "w"), sort_keys=False)
 PY
 

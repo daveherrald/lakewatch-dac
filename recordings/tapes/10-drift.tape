@@ -1,6 +1,7 @@
 # Detection-as-Code: drift detection on the workspace
-# An analyst disabled a rule in the UI. drift-check catches it.
-# Re-applying from Git restores the canonical state.
+# touch-check answers "did someone edit a rule outside CI?" (version bumped)
+# drift-check answers "what differs from Git right now?" (field-level diff)
+# Re-applying from Git reconciles both.
 
 Output recordings/gifs/10-drift.gif
 
@@ -20,19 +21,31 @@ Hide
 Show
 
 Sleep 700ms
-Type "# Compare every detection in the repo against the workspace"
+Type "# Did anyone edit a rule outside CI?"
 Enter
 Sleep 800ms
-Type "make drift-check ENV=lakewatch-lab"
+Type "make touch-check ENV=lakewatch-lab"
 Sleep 300ms
 Enter
-Sleep 12000ms
+Sleep 6000ms
 
 Type "clear"
 Enter
 Sleep 700ms
 
-Type "# Re-apply from Git restores the canonical schedule"
+Type "# What exactly differs from Git?"
+Enter
+Sleep 800ms
+Type "make drift-check ENV=lakewatch-lab"
+Sleep 300ms
+Enter
+Sleep 8000ms
+
+Type "clear"
+Enter
+Sleep 700ms
+
+Type "# Reconcile by re-applying from Git"
 Enter
 Sleep 800ms
 Type "./lib/apply-env.sh lakewatch-lab"
@@ -44,7 +57,7 @@ Type "clear"
 Enter
 Sleep 700ms
 
-Type "make drift-check ENV=lakewatch-lab"
+Type "make touch-check ENV=lakewatch-lab && make drift-check ENV=lakewatch-lab"
 Sleep 300ms
 Enter
-Sleep 10000ms
+Sleep 9000ms
