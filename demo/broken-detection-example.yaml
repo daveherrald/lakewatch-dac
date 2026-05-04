@@ -1,0 +1,51 @@
+# Deliberately broken detection used in the demo's validator-fail scene.
+# Copy this onto a feature branch when filming. The validator complains
+# about three different problems so the audience sees what the linter
+# catches:
+#   1. severity 'Hi' is not in the allowed enum.
+#   2. mitre.techniqueId 'TX2002' doesn't match the T1234(.567) format.
+#   3. summary references {src_endpoint_ip} but the SQL aliases the
+#      column as 'src_ip'.
+#
+# To use:
+#   git checkout -b demo/broken-detection
+#   cp demo/broken-detection-example.yaml \
+#      detections/credential-access/impossible-travel.yaml
+#   make validate          # fails with three pointers
+#   gh pr create -t "demo: broken detection (do not merge)" -b "..."
+#
+# After filming, close the PR without merging and delete the branch.
+
+apiVersion: v1
+kind: Rule
+metadata:
+  displayName: "Credential Access: Impossible Travel"
+  comment: "Same user authenticated from two countries within an hour."
+spec:
+  metadata:
+    severity: Hi                    # broken: must be Informational | Low | Medium | High | Critical
+    fidelity: Investigative
+    category: Behavioral
+    mitre:
+      - taxonomy: Enterprise
+        techniqueId: TX2002          # broken: must look like T1234 or T1234.567
+  schedule:
+    atLeastEvery: 30m
+    enabled: true
+  input:
+    batch:
+      sql: |
+        SELECT
+          actor.user.name AS user_name,
+          src_endpoint.ip AS src_ip,
+          cloud.region   AS region,
+          time
+        FROM lakewatch.gold.authentication
+        WHERE time > CURRENT_TIMESTAMP() - INTERVAL 1 HOUR
+          AND activity_name = 'Logon'
+          AND status = 'Success'
+  output:
+    summary: "Impossible travel for {user_name} from {src_endpoint_ip}"   # broken: SQL aliases the column as src_ip, not src_endpoint_ip
+    context:
+      user_name: "{user_name}"
+      src_ip: "{src_ip}"

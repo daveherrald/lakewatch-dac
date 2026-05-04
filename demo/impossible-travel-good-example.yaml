@@ -1,0 +1,51 @@
+# Used by the demo's "PR turns green" scene. Drop this into
+# detections/credential-access/impossible-travel.yaml on the
+# demo/impossible-travel-good branch when filming scene 07.
+apiVersion: v1
+kind: Rule
+metadata:
+  displayName: "Credential Access: Impossible Travel"
+  comment: "Same user authenticated successfully from two different cloud regions within the past hour."
+spec:
+  metadata:
+    severity: High
+    fidelity: Investigative
+    category: Behavioral
+    mitre:
+      - taxonomy: Enterprise
+        techniqueId: T1078.004
+  schedule:
+    atLeastEvery: 30m
+    enabled: false
+  input:
+    batch:
+      sql: |
+        WITH window AS (
+          SELECT
+            time,
+            actor.user.name AS user_name,
+            src_endpoint.ip AS src_ip,
+            cloud.region    AS region
+          FROM lakewatch.gold.authentication
+          WHERE time > CURRENT_TIMESTAMP() - INTERVAL 1 HOUR
+            AND activity_name = 'Logon'
+            AND status = 'Success'
+        )
+        SELECT
+          user_name,
+          COUNT(DISTINCT region) AS distinct_regions,
+          collect_set(region)    AS regions,
+          MIN(time) AS first_seen,
+          MAX(time) AS last_seen
+        FROM window
+        WHERE region IS NOT NULL
+        GROUP BY user_name
+        HAVING COUNT(DISTINCT region) >= 2
+  output:
+    summary: "Impossible travel for {user_name}: {distinct_regions} regions"
+    context:
+      user_name: "{user_name}"
+      distinct_regions: "{distinct_regions}"
+      regions: "{regions}"
+      window_start: "{first_seen}"
+      window_end: "{last_seen}"

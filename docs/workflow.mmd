@@ -1,0 +1,11 @@
+flowchart LR
+    A[Engineer<br/>branches] --> B[Edit YAML<br/>in detections/]
+    B --> C[Open PR]
+    C --> D[validate.yml<br/>schema + lint + tests]
+    D --> E{CODEOWNERS<br/>review}
+    E -->|approve| F[Merge to main]
+    F --> G[deploy-dev.yml<br/>auto apply to dev]
+    G --> H[soak window]
+    H --> I[workflow_dispatch<br/>deploy-prod.yml]
+    I --> J{environment<br/>protection<br/>approval}
+    J -->|approve| K[apply to prod]
