@@ -171,9 +171,37 @@ def main() -> int:
     host = os.environ.get("DATABRICKS_HOST")
     token = os.environ.get("DATABRICKS_TOKEN")
     warehouse = os.environ.get("DATABRICKS_WAREHOUSE_ID")
+
+    # Local-dev fallback: read host/token from the lakewatch CLI profile, and
+    # auto-pick the first running serverless warehouse so devs don't need a
+    # third env var. CI sets DATABRICKS_* explicitly and this branch never runs.
+    if not (host and token):
+        lwconf = Path.home() / ".lwconf"
+        if lwconf.exists():
+            cfg = yaml.safe_load(lwconf.read_text())
+            profile = os.environ.get("LW_PROFILE", cfg.get("default_profile"))
+            prof = (cfg.get("profiles") or {}).get(profile, {})
+            host = host or prof.get("databricks_host")
+            token = token or prof.get("token")
+
+    if not warehouse and host and token:
+        try:
+            client = WorkspaceClient(host=host, token=token)
+            for wh in client.warehouses.list():
+                if wh.state and wh.state.value == "RUNNING":
+                    warehouse = wh.id
+                    break
+            if not warehouse:
+                for wh in client.warehouses.list():
+                    warehouse = wh.id
+                    break
+        except Exception:
+            pass
+
     if not (host and token and warehouse):
         print(
-            "DATABRICKS_HOST, DATABRICKS_TOKEN, and DATABRICKS_WAREHOUSE_ID must be set",
+            "DATABRICKS_HOST, DATABRICKS_TOKEN, and DATABRICKS_WAREHOUSE_ID must be set "
+            "(or run `lakewatch profile add` so ~/.lwconf has a host + PAT)",
             file=sys.stderr,
         )
         return 2

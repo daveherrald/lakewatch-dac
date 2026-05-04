@@ -34,7 +34,7 @@ spec:
             time,
             actor.user.name AS user_name,
             src_endpoint.ip AS src_ip,
-            device.hostname AS dst_hostname
+            dst_endpoint.hostname AS dst_hostname
           FROM lakewatch.gold.authentication
           WHERE time > CURRENT_TIMESTAMP() - INTERVAL 1 HOUR
             AND activity_name = 'Logon'

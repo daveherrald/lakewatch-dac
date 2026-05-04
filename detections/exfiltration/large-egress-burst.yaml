@@ -27,8 +27,8 @@ spec:
           COUNT(*) AS connection_count
         FROM lakewatch.gold.network_activity
         WHERE time > CURRENT_TIMESTAMP() - INTERVAL 15 MINUTE
-          AND src_endpoint.is_internal = TRUE
-          AND dst_endpoint.is_internal = FALSE
+          AND src_endpoint.ip IS NOT NULL
+          AND dst_endpoint.ip IS NOT NULL
         GROUP BY src_endpoint.ip, dst_endpoint.ip, dst_endpoint.port
         HAVING SUM(traffic.bytes_out) >= 5368709120
   output:

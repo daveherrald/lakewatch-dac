@@ -1,23 +1,53 @@
 #!/usr/bin/env bash
 # Deploy every detection YAML in detections/ to a Lakewatch profile.
-# The Lakewatch CLI's `apply` is idempotent: rules with the same displayName
-# get updated rather than duplicated, so re-running this script is safe.
+# The Lakewatch CLI's `apply` only does an upsert if metadata.name is set on
+# the YAML; without it, every re-apply tries to create and fails with
+# "displayName already exists". This script looks up existing rules by
+# displayName and injects the rl-* identifier before calling apply, so
+# re-running is safe.
 #
 # Usage:
 #   lib/apply-env.sh <profile>
-#
-# The profile is the Lakewatch CLI profile (see `lakewatch profile list`).
-# The CLI must already be authenticated for that profile, either locally
-# (`lakewatch profile add`) or in CI through DATABRICKS_HOST + LW_PAT env.
 set -euo pipefail
 
 profile="${1:?usage: apply-env.sh <profile>}"
 cd "$(dirname "$0")/.."
 
+# Build a displayName -> rl-* lookup once.
+existing=$(lakewatch --profile "$profile" list rule --output json \
+           | jq -r '.items[]? | "\(.metadata.displayName)\t\(.metadata.name)"' || true)
+
+upsert_one() {
+  local yaml="$1" name display tmp out rc
+  display=$(python3 -c "import sys,yaml;print(yaml.safe_load(open('$yaml'))['metadata']['displayName'])")
+  name=$(printf '%s\n' "$existing" | awk -F '\t' -v d="$display" '$1 == d {print $2; exit}')
+
+  if [ -n "$name" ]; then
+    tmp=$(mktemp -t lakewatch-apply.XXXXXX.yaml)
+    python3 -c "
+import sys, yaml
+src = yaml.safe_load(open('$yaml'))
+src.setdefault('metadata', {})['name'] = '$name'
+yaml.safe_dump(src, open('$tmp','w'), sort_keys=False)
+"
+    out=$(lakewatch --profile "$profile" apply "$tmp" 2>&1) || rc=$?
+    rm -f "$tmp"
+    # If the cached rl-* is stale (e.g., the rule was just deleted), the
+    # server rejects the metadata.name. Retry as a fresh create.
+    if [ "${rc:-0}" -ne 0 ] && echo "$out" | grep -q "name must not be specified"; then
+      lakewatch --profile "$profile" apply "$yaml"
+      return $?
+    fi
+    [ "${rc:-0}" -eq 0 ] && echo "$out" || { echo "$out"; return $rc; }
+  else
+    lakewatch --profile "$profile" apply "$yaml"
+  fi
+}
+
 failed=()
 for yaml in $(find detections -name '*.yaml' -print | sort); do
   echo "[apply] $yaml -> $profile"
-  if ! lakewatch --profile "$profile" apply "$yaml"; then
+  if ! upsert_one "$yaml"; then
     failed+=("$yaml")
   fi
 done
