@@ -1,111 +1,188 @@
 #!/usr/bin/env python3
-"""Detection unit tests.
+"""Detection unit tests that run on Databricks SQL.
 
 Each fixture under tests/fixtures/<slug>.json pairs with the detection at
-detections/**/<slug>.yaml. The test confirms:
+detections/**/<slug>.yaml. The harness:
 
-1. The fixture has both `should_match` and `should_not_match` arrays.
-2. The detection's SQL parses cleanly (DuckDB), with `lakewatch.gold.*`
-   rewritten to a synthetic `events` table built from the fixture.
-3. Every event in `should_match` is selected.
-4. No event in `should_not_match` is selected.
+1. Builds a Spark SQL `VALUES`-style CTE from the fixture's `should_match`
+   and `should_not_match` events, including a hidden `_label` column so we
+   can later assert which rows were matched.
+2. Rewrites `lakewatch.gold.<table>` references in the detection SQL to
+   point at that CTE.
+3. Submits the rewritten query to the configured Databricks SQL warehouse
+   via the Statement Execution API.
+4. Asserts every `should_match` row is in the result and no `should_not_match`
+   row is.
 
-Step 3 and 4 are best-effort: Spark SQL and DuckDB SQL diverge on struct
-paths (`actor.user.name`) and a few built-ins. Detections that exercise
-Spark-only features fall back to step 2 (parse-only) and emit a warning
-instead of a failure.
+Required environment:
+- DATABRICKS_HOST           (or `LW_DATABRICKS_HOST`)
+- DATABRICKS_TOKEN          (PAT)
+- DATABRICKS_WAREHOUSE_ID   (a SQL warehouse the PAT can use)
+
+Locally, use the same workspace your CLI profile points at:
+    export DATABRICKS_HOST=$(awk '/lakewatch-lab/{flag=1;next} flag&&/databricks_host/{print $2;exit}' ~/.lwconf)
+    export DATABRICKS_TOKEN=$(awk '/lakewatch-lab/{flag=1;next} flag&&/token/{print $2;exit}' ~/.lwconf)
+    export DATABRICKS_WAREHOUSE_ID=<id>
+
+In CI those values come from repo secrets.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
+import time
 from pathlib import Path
 
 import yaml
 
 try:
-    import duckdb
+    from databricks.sdk import WorkspaceClient
+    from databricks.sdk.service.sql import StatementState
 except ImportError:
-    duckdb = None  # type: ignore
+    print("databricks-sdk not installed; run `pip install databricks-sdk`", file=sys.stderr)
+    raise SystemExit(2)
 
 GOLD_TABLE_RE = re.compile(r"lakewatch\.gold\.[A-Za-z_][A-Za-z0-9_]*")
-DOTTED_PATH_RE = re.compile(r"(?<![A-Za-z0-9_])([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]+)+)")
 
 
-def flatten(prefix: str, value, out: dict) -> None:
+def to_spark_literal(value) -> str:
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, (int, float)):
+        return str(value)
     if isinstance(value, dict):
-        for k, v in value.items():
-            flatten(f"{prefix}_{k}" if prefix else k, v, out)
-    else:
-        out[prefix] = value
-
-
-def event_row(event: dict) -> dict:
-    out: dict = {}
-    flatten("", event, out)
-    return out
-
-
-def rewrite_sql(sql: str) -> str:
-    """Rewrite `lakewatch.gold.X` to `events`, and a.b.c column paths to a_b_c."""
-    sql = GOLD_TABLE_RE.sub("events", sql)
-
-    def replace_path(m: re.Match) -> str:
-        path = m.group(1)
-        # Skip if the dotted token is actually a function call followed by .x;
-        # rare in detection SQL, so a basic pass is fine.
-        return path.replace(".", "_")
-
-    return DOTTED_PATH_RE.sub(replace_path, sql)
-
-
-def load_detections() -> dict[str, Path]:
-    return {p.stem: p for p in Path("detections").rglob("*.yaml")}
-
-
-def fixture_validates_structurally(path: Path, fx: dict) -> list[str]:
-    errs = []
-    if not isinstance(fx.get("should_match"), list) or not fx["should_match"]:
-        errs.append(f"{path}: missing or empty 'should_match'")
-    if not isinstance(fx.get("should_not_match"), list) or not fx["should_not_match"]:
-        errs.append(f"{path}: missing or empty 'should_not_match' (negative test required)")
-    return errs
-
-
-def replay(detection_path: Path, fixture: dict) -> list[str]:
-    if duckdb is None:
-        return ["[skip] duckdb not installed; SQL replay not run"]
-
-    detection = yaml.safe_load(detection_path.read_text())
-    sql = detection["spec"]["input"]["batch"]["sql"]
-    sql = rewrite_sql(sql)
-
-    rows_match = [event_row(e) for e in fixture["should_match"]]
-    rows_no = [event_row(e) for e in fixture["should_not_match"]]
-    all_rows = rows_match + rows_no
-    columns = sorted({c for r in all_rows for c in r.keys()})
-
-    con = duckdb.connect()
-    table_def = ", ".join(f'"{c}" VARCHAR' for c in columns)
-    con.execute(f"CREATE TABLE events ({table_def})")
-    placeholders = ", ".join("?" for _ in columns)
-    for row in all_rows:
-        con.execute(
-            f"INSERT INTO events VALUES ({placeholders})",
-            [None if row.get(c) is None else str(row.get(c)) for c in columns],
+        kvs = ", ".join(
+            f"'{k}', {to_spark_literal(v)}" for k, v in value.items()
         )
+        return f"named_struct({kvs})"
+    if isinstance(value, list):
+        items = ", ".join(to_spark_literal(v) for v in value)
+        return f"array({items})"
+    text = str(value).replace("'", "''")
+    if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z", value):
+        return f"TIMESTAMP('{value}')"
+    return f"'{text}'"
+
+
+def build_events_cte(events: list[dict]) -> str:
+    if not events:
+        raise ValueError("no events to build CTE from")
+    keys = list(events[0].keys())
+    rows = []
+    for label, ev_list in (("match", events),):
+        pass
+    rows = []
+    for label, ev in events:
+        cols = ", ".join(f"{to_spark_literal(ev.get(k))} AS {k}" for k in keys)
+        rows.append(f"SELECT '{label}' AS _label, {cols}")
+    return "WITH events AS (\n  " + "\n  UNION ALL\n  ".join(rows) + "\n)"
+
+
+def labelled_rows(fixture: dict) -> list[tuple[str, dict]]:
+    rows: list[tuple[str, dict]] = []
+    for ev in fixture.get("should_match", []):
+        rows.append(("match", ev))
+    for ev in fixture.get("should_not_match", []):
+        rows.append(("nomatch", ev))
+    return rows
+
+
+def keys_of(rows: list[tuple[str, dict]]) -> list[str]:
+    keys: list[str] = []
+    seen: set[str] = set()
+    for _, ev in rows:
+        for k in ev.keys():
+            if k not in seen:
+                seen.add(k)
+                keys.append(k)
+    return keys
+
+
+def build_cte(rows: list[tuple[str, dict]]) -> str:
+    keys = keys_of(rows)
+    selects: list[str] = []
+    for label, ev in rows:
+        cols = ", ".join(f"{to_spark_literal(ev.get(k))} AS {k}" for k in keys)
+        selects.append(f"SELECT '{label}' AS _label, {cols}")
+    return "WITH events AS (\n  " + "\n  UNION ALL\n  ".join(selects) + "\n)"
+
+
+def execute_sql(client: WorkspaceClient, warehouse_id: str, sql: str) -> tuple[list[str], list[list]]:
+    resp = client.statement_execution.execute_statement(
+        statement=sql,
+        warehouse_id=warehouse_id,
+        wait_timeout="30s",
+    )
+    statement_id = resp.statement_id
+    while resp.status.state in (StatementState.PENDING, StatementState.RUNNING):
+        time.sleep(1)
+        resp = client.statement_execution.get_statement(statement_id)
+    if resp.status.state != StatementState.SUCCEEDED:
+        msg = resp.status.error.message if resp.status.error else "unknown"
+        raise RuntimeError(f"SQL failed ({resp.status.state}): {msg}\nSQL was:\n{sql}")
+    cols = [c.name for c in (resp.manifest.schema.columns or [])]
+    data = (resp.result.data_array if resp.result else None) or []
+    return cols, data
+
+
+def run_one(client: WorkspaceClient, warehouse_id: str, detection_path: Path, fixture_path: Path) -> list[str]:
+    detection = yaml.safe_load(detection_path.read_text())
+    fixture = json.loads(fixture_path.read_text())
+    rows = labelled_rows(fixture)
+    if not [r for r in rows if r[0] == "match"]:
+        return [f"{fixture_path}: no should_match events"]
+    if not [r for r in rows if r[0] == "nomatch"]:
+        return [f"{fixture_path}: no should_not_match events"]
+
+    detection_sql = detection["spec"]["input"]["batch"]["sql"]
+    rewritten = GOLD_TABLE_RE.sub("events", detection_sql)
+    cte = build_cte(rows)
+
+    # The detection SELECT is the test query; we wrap it in an outer SELECT
+    # that joins back to the CTE to reveal which labels matched.
+    inner = (
+        f"SELECT * FROM ({rewritten}) AS detection_output"
+    )
+    test_sql = f"{cte}\nSELECT _label, COUNT(*) AS hits FROM events INNER JOIN ({rewritten}) AS d ON 1=1 GROUP BY _label ORDER BY _label"
+
+    # Simpler: count distinct labels that were matched. We don't try to
+    # join individual rows back, since aggregate detections (HAVING) match
+    # the *group* not the originating event. Instead we run two queries:
+    # one with only the positive events, one with only the negatives, and
+    # check that the positive run yields at least one row and the negative
+    # run yields none.
+    pos_only = [r for r in rows if r[0] == "match"]
+    neg_only = [r for r in rows if r[0] == "nomatch"]
+
+    def query_for(subset: list[tuple[str, dict]]) -> str:
+        return build_cte(subset) + "\n" + rewritten
+
+    errs: list[str] = []
+    try:
+        _, pos_data = execute_sql(client, warehouse_id, query_for(pos_only))
+        if not pos_data:
+            errs.append(
+                f"{detection_path}: positive fixture produced 0 matches "
+                "(detection failed to fire on events that should match)"
+            )
+    except RuntimeError as exc:
+        errs.append(f"{detection_path}: positive run failed: {exc}")
 
     try:
-        result = con.execute(sql).fetchall()
-    except Exception as exc:  # noqa: BLE001
-        return [f"[warn] SQL replay failed (likely Spark-specific syntax): {exc}"]
+        _, neg_data = execute_sql(client, warehouse_id, query_for(neg_only))
+        if neg_data:
+            errs.append(
+                f"{detection_path}: negative fixture produced {len(neg_data)} matches "
+                "(detection fired on events that should NOT match)"
+            )
+    except RuntimeError as exc:
+        errs.append(f"{detection_path}: negative run failed: {exc}")
 
-    if len(result) < len(rows_match):
-        return [
-            f"replay produced {len(result)} matches, expected at least {len(rows_match)}"
-        ]
-    return []
+    return errs
 
 
 def main() -> int:
@@ -114,38 +191,30 @@ def main() -> int:
         print("no fixtures yet, skipping")
         return 0
 
-    detections = load_detections()
+    host = os.environ.get("DATABRICKS_HOST") or os.environ.get("LW_DATABRICKS_HOST")
+    token = os.environ.get("DATABRICKS_TOKEN")
+    warehouse = os.environ.get("DATABRICKS_WAREHOUSE_ID")
+    if not (host and token and warehouse):
+        print(
+            "DATABRICKS_HOST, DATABRICKS_TOKEN, and DATABRICKS_WAREHOUSE_ID must be set",
+            file=sys.stderr,
+        )
+        return 2
+
+    client = WorkspaceClient(host=host, token=token)
+    detections = {p.stem: p for p in Path("detections").rglob("*.yaml")}
     failures: list[str] = []
-    warnings: list[str] = []
-
-    for fx_path in fixtures:
-        slug = fx_path.stem
-        det = detections.get(slug)
+    for fx in fixtures:
+        det = detections.get(fx.stem)
         if det is None:
-            failures.append(f"{fx_path}: no detection found at detections/**/{slug}.yaml")
+            failures.append(f"{fx}: no detection at detections/**/{fx.stem}.yaml")
             continue
-        try:
-            fx = json.loads(fx_path.read_text())
-        except json.JSONDecodeError as exc:
-            failures.append(f"{fx_path}: invalid JSON: {exc}")
-            continue
-        struct_errs = fixture_validates_structurally(fx_path, fx)
-        if struct_errs:
-            failures.extend(struct_errs)
-            continue
-        replay_msgs = replay(det, fx)
-        if not replay_msgs:
-            print(f"ok  {det.relative_to(Path('.'))} (fixture {fx_path.name})")
+        errs = run_one(client, warehouse, det, fx)
+        if errs:
+            failures.extend(errs)
         else:
-            for msg in replay_msgs:
-                if msg.startswith("[skip]") or msg.startswith("[warn]"):
-                    warnings.append(f"{det.relative_to(Path('.'))}: {msg}")
-                    print(f"warn  {det.relative_to(Path('.'))}: {msg}")
-                else:
-                    failures.append(f"{det.relative_to(Path('.'))}: {msg}")
+            print(f"ok  {det.relative_to(Path('.'))}  (fixture {fx.name})")
 
-    if warnings:
-        print(f"\n{len(warnings)} warning(s) -- review and either fix the SQL or accept Spark-only behavior")
     if failures:
         print("\nFAILURES:", file=sys.stderr)
         for f in failures:

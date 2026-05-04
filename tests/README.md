@@ -29,25 +29,36 @@ Each detection should ship with at least one fixture under
 ## Running tests
 
 ```bash
+export DATABRICKS_HOST=https://<workspace>.cloud.databricks.com
+export DATABRICKS_TOKEN=<pat>
+export DATABRICKS_WAREHOUSE_ID=<id>     # any SQL warehouse the PAT can use
+
 make test
 ```
 
 `tests/run-tests.py` walks every fixture, finds its companion detection
-YAML, replays the events through DuckDB using the detection's SQL (with
-`lakewatch.gold.<table>` rewritten to a local in-memory table), and
-asserts that:
+YAML, builds a Spark SQL `WITH events AS (SELECT ... UNION ALL ...)` CTE
+from the fixture events (with `named_struct(...)` for nested fields),
+rewrites `lakewatch.gold.<table>` in the detection's SQL to point at the
+CTE, and runs the result on the Databricks SQL warehouse via the
+Statement Execution API.
 
-- Every event in `should_match` is selected by the SQL.
-- No event in `should_not_match` is selected.
+For each fixture the harness runs the detection twice:
 
-## Limitations
+- Once with **only the `should_match` events** -> must produce >=1 row.
+- Once with **only the `should_not_match` events** -> must produce 0 rows.
 
-DuckDB and Spark SQL diverge on a few features:
+This handles aggregate detections (`HAVING ...`) correctly: the rule
+fires on a group, not on a single event, so partitioning the input is
+the only way to assert positive vs negative.
 
-- `RLIKE` / `array_contains` work in DuckDB, but timezone handling can be
-  different. Tests should use UTC ISO timestamps.
-- Window functions and `INTERVAL` literals work; CTEs work.
-- `lakewatch.gold.*` references are rewritten by the test harness to a
-  flat `events` table; struct paths like `actor.user.name` are flattened
-  to underscored columns (`actor_user_name`). Detections written for
-  Spark gold tables don't need to change.
+## Why Databricks SQL and not DuckDB
+
+The detections target Spark SQL on `lakewatch.gold.*`. Running them on
+the same engine in tests means:
+
+- Struct paths like `actor.user.name` work as written.
+- `INTERVAL`, `array_contains`, `RLIKE`, `collect_set`, etc. behave
+  identically to production.
+- A test pass implies the rule will at least parse on the workspace.
+- No second SQL dialect to maintain in fixtures.
