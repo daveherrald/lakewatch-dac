@@ -19,7 +19,7 @@ gif_to_mp4() {
 }
 
 png_to_mp4() {
-  local png="$1" mp4="$2" seconds="${3:-6}"
+  local png="$1" mp4="$2" seconds="${3:-10}"
   ffmpeg -loglevel error -y -loop 1 -t "$seconds" -i "$png" \
     -vf "scale=2000:1100:force_original_aspect_ratio=decrease,pad=2000:1100:(ow-iw)/2:(oh-ih)/2:color=0x1e1e2e,format=yuv420p" \
     "${COMMON[@]}" -t "$seconds" "$mp4"
@@ -34,6 +34,7 @@ order=(
   "04-test:gif"
   "05-coverage:gif"
   "06-broken-pr:gif"
+  "07-ci-green:placeholder"
   "08-merge-deploy:gif"
   "10-drift:gif"
   "10b-untracked:gif"
@@ -55,7 +56,7 @@ for entry in "${order[@]}"; do
     placeholder)
       png="placeholders/${name}.png"
       [ -f "$png" ] || { echo "[stitch] missing $png"; exit 1; }
-      png_to_mp4 "$png" "$out" 6
+      png_to_mp4 "$png" "$out" 10
       ;;
   esac
   echo "file '$out'" >> "$list"
