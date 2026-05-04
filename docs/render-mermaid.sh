@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Render the workflow diagram from docs/workflow.mmd to docs/workflow.png
-# using mermaid-cli. Install with: npm install -g @mermaid-js/mermaid-cli
+# Render every .mmd file in this directory to a same-named .png using
+# mermaid-cli. Install with: brew install mermaid-cli
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -16,5 +16,8 @@ if [ -z "${PUPPETEER_EXECUTABLE_PATH:-}" ] && [ -x "/Applications/Google Chrome.
   export PUPPETEER_EXECUTABLE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 fi
 
-mmdc -i workflow.mmd -o workflow.png -t dark -b transparent --width 1600
-echo "wrote $(pwd)/workflow.png"
+for src in *.mmd; do
+  out="${src%.mmd}.png"
+  mmdc -i "$src" -o "$out" -t dark -b transparent --width 1600
+  echo "wrote $(pwd)/$out"
+done

@@ -1,0 +1,13 @@
+flowchart LR
+    W["Workspace edited<br/>out-of-band<br/>via UI or API"] --> CK
+    subgraph CK [3 checks on PR or cron]
+        direction TB
+        T["touch-check<br/>version bumped"]
+        D["drift-check<br/>field differs"]
+        U["untracked-check<br/>no source YAML"]
+    end
+    T --> G{"Trusted user<br/>+ inside<br/>8h grace?"}
+    D --> G
+    G -->|yes| GR["Tolerate: note as GRACE,<br/>apply-env skips this rule"]
+    G -->|no| RC["Reconcile: fail CI,<br/>apply-env overwrites"]
+    U --> OP["Operator triages:<br/>import to detections/<br/>delete from workspace<br/>add to untracked-ignore"]
