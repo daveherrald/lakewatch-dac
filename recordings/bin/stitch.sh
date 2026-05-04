@@ -36,6 +36,7 @@ order=(
   "06-broken-pr:gif"
   "07-ci-green:placeholder"
   "08-merge-deploy:gif"
+  "09-prod-approval:placeholder"
   "10-drift:gif"
   "10b-untracked:gif"
   "11-rollback:gif"
