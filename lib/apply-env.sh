@@ -13,13 +13,34 @@ set -euo pipefail
 profile="${1:?usage: apply-env.sh <profile>}"
 cd "$(dirname "$0")/.."
 
-# Build a displayName -> rl-* lookup once.
-existing=$(lakewatch --profile "$profile" list rule --output json \
+# Build a displayName -> rl-* lookup once, plus the set of displayNames
+# currently in grace (trusted-user edits inside the policy window). Rules
+# in grace are skipped on apply so the operator's edit isn't overwritten.
+existing_json=$(lakewatch --profile "$profile" list rule --output json || echo '{"items":[]}')
+existing=$(printf '%s' "$existing_json" \
            | jq -r '.items[]? | "\(.metadata.displayName)\t\(.metadata.name)"' || true)
+in_grace=$(printf '%s' "$existing_json" \
+           | python3 -c "
+import json, sys
+sys.path.insert(0, 'lib')
+import grace
+items = json.load(sys.stdin).get('items', [])
+policy = grace.load_policy()
+for it in items:
+    gs = grace.evaluate(it, policy)
+    if gs.in_grace:
+        print(it['metadata']['displayName'])
+")
 
 upsert_one() {
   local yaml="$1" name display tmp out rc
   display=$(python3 -c "import sys,yaml;print(yaml.safe_load(open('$yaml'))['metadata']['displayName'])")
+
+  if printf '%s\n' "$in_grace" | grep -Fxq "$display"; then
+    echo "[skip] '$display' is in grace; preserving the workspace edit"
+    return 0
+  fi
+
   name=$(printf '%s\n' "$existing" | awk -F '\t' -v d="$display" '$1 == d {print $2; exit}')
 
   if [ -n "$name" ]; then

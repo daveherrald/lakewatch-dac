@@ -25,6 +25,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import grace as grace_lib  # noqa: E402
+
 
 def main() -> int:
     if len(sys.argv) != 2:
@@ -53,36 +56,51 @@ def main() -> int:
         text=True,
     )
     items = json.loads(out).get("items", [])
-    current = {
-        it["metadata"]["displayName"]: it["metadata"].get("version")
+    current_full = {
+        it["metadata"]["displayName"]: it
         for it in items
         if (it.get("metadata") or {}).get("displayName")
     }
+    policy = grace_lib.load_policy(repo)
 
-    touched: list[tuple[str, int, int]] = []
+    touched: list[tuple[str, int, int, grace_lib.GraceState]] = []
     deleted: list[str] = []
     for display, expected_v in expected.items():
-        cur = current.get(display)
-        if cur is None:
+        item = current_full.get(display)
+        if item is None:
             deleted.append(display)
-        elif cur > expected_v:
-            touched.append((display, expected_v, cur))
+            continue
+        cur = item.get("metadata", {}).get("version")
+        if cur is not None and cur > expected_v:
+            gs = grace_lib.evaluate(item, policy)
+            touched.append((display, expected_v, cur, gs))
 
     if not (touched or deleted):
         print("ok: no rules touched since last apply")
         return 0
 
+    failing = bool(deleted)
     if touched:
         print("rules edited in the workspace since last CI apply:")
-        for display, exp, cur in touched:
-            print(f"  {display}: ci_applied=v{exp}  workspace=v{cur}  ({cur - exp} edit{'s' if cur - exp != 1 else ''})")
+        for display, exp, cur, gs in touched:
+            n = cur - exp
+            line = f"  {display}: ci_applied=v{exp}  workspace=v{cur}  ({n} edit{'s' if n != 1 else ''})"
+            if gs.in_grace:
+                line += f"  {grace_lib.format_note(gs)}"
+            else:
+                failing = True
+            print(line)
     if deleted:
         if touched:
             print()
         print("rules removed from the workspace since last CI apply:")
         for d in deleted:
             print(f"  {d}")
-    return 1
+
+    if failing:
+        return 1
+    print("\nok: edits within grace window for trusted users")
+    return 0
 
 
 if __name__ == "__main__":

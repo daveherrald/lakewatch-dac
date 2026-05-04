@@ -1,0 +1,19 @@
+# Grace window for trusted users who edit rules out-of-band.
+#
+# When a rule's metadata.modifiedBy matches a trusted_user and the
+# edit is younger than grace_seconds, drift-check and touch-check
+# report the divergence but exit 0, and apply-env skips the rule.
+# After the window, normal reconciliation resumes: drift-check fails
+# CI, apply-env overwrites the edit.
+#
+# This is for "the on-call needed to disable a noisy rule at 2am"
+# scenarios. It is not a way to bypass review; the bidirectional
+# follow-up PR flow is a separate feature (not built yet).
+
+trusted_users:
+  - dave.herrald@databricks.com
+
+# 8 hours: long enough to cover an overnight shift, short enough that
+# the change shows up in the next morning's reconciliation if nobody
+# files a follow-up PR.
+grace_seconds: 28800

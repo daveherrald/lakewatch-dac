@@ -1,7 +1,8 @@
-# Detection-as-Code: drift detection on the workspace
-# touch-check answers "did someone edit a rule outside CI?" (version bumped)
-# drift-check answers "what differs from Git right now?" (field-level diff)
-# Re-applying from Git reconciles both.
+# Detection-as-Code: drift detection with grace for trusted users
+# touch-check: did anyone bump the version?
+# drift-check: what content differs from Git?
+# apply-env: would normally reconcile, but trusted users get an 8h
+#            grace window so the on-call's 2am tuning isn't reverted.
 
 Output recordings/gifs/10-drift.gif
 
@@ -27,7 +28,7 @@ Sleep 800ms
 Type "make touch-check ENV=lakewatch-lab"
 Sleep 300ms
 Enter
-Sleep 6000ms
+Sleep 7000ms
 
 Type "clear"
 Enter
@@ -45,19 +46,10 @@ Type "clear"
 Enter
 Sleep 700ms
 
-Type "# Reconcile by re-applying from Git"
+Type "# Would apply-env overwrite the on-call's edit?"
 Enter
 Sleep 800ms
 Type "./lib/apply-env.sh lakewatch-lab"
 Sleep 300ms
 Enter
 Sleep 18000ms
-
-Type "clear"
-Enter
-Sleep 700ms
-
-Type "make touch-check ENV=lakewatch-lab && make drift-check ENV=lakewatch-lab"
-Sleep 300ms
-Enter
-Sleep 9000ms

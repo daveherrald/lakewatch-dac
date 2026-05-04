@@ -24,6 +24,9 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import grace as grace_lib  # noqa: E402
+
 
 def fetch_rules(profile: str) -> dict[str, dict]:
     out = subprocess.check_output(
@@ -77,8 +80,10 @@ def main() -> int:
         return 0
 
     remote = fetch_rules(profile)
+    policy = grace_lib.load_policy(repo)
 
-    any_drift = False
+    failing_drift = False
+    grace_only = False
     missing: list[str] = []
     for src_path in sources:
         src = yaml.safe_load(src_path.read_text())
@@ -91,20 +96,31 @@ def main() -> int:
 
         diffs: list[str] = []
         walk(src, remote[display], "", diffs)
-        if diffs:
-            any_drift = True
-            print(str(src_path.relative_to(repo)))
-            for line in diffs:
-                print(line)
+        if not diffs:
+            continue
+
+        gs = grace_lib.evaluate(remote[display], policy)
+        header = str(src_path.relative_to(repo))
+        if gs.in_grace:
+            grace_only = True
+            print(f"{header}  {grace_lib.format_note(gs)}")
+        else:
+            failing_drift = True
+            print(header)
+        for line in diffs:
+            print(line)
 
     if missing:
-        any_drift = True
+        failing_drift = True
         print("\nmissing in workspace:")
         for m in missing:
             print(f"  {m}")
 
-    if any_drift:
+    if failing_drift:
         return 1
+    if grace_only:
+        print("\nok: drift detected but within grace window for trusted users")
+        return 0
     print("ok: workspace matches every detection in detections/")
     return 0
 
