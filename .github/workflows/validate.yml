@@ -9,9 +9,15 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   validate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
 
@@ -44,6 +50,8 @@ jobs:
     # SQL warehouse. Same engine that runs the rule in prod, so struct
     # paths and Spark built-ins behave correctly.
     environment: dev
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
