@@ -6,14 +6,14 @@
 
 environments:
   dev:
-    host: https://<DEV-WORKSPACE>.cloud.databricks.com    # set DEV_DATABRICKS_HOST in repo secrets; this value is documentation only
+    host: https://dbc-1431d1cf-ddb8.cloud.databricks.com
     secret_name: DEV_DATABRICKS_PAT
     notes: "Lab workspace. Auto-applies on merge to main."
   prod:
-    host: https://<PROD-WORKSPACE>.cloud.databricks.com   # set PROD_DATABRICKS_HOST in the 'production' environment secrets
+    host: https://dbc-1431d1cf-ddb8.cloud.databricks.com   # placeholder, swap when prod is live
     secret_name: PROD_DATABRICKS_PAT
     notes: |
       Production workspace. Manual workflow_dispatch only, gated by the
       'production' GitHub Environment (requires security-team approval).
-      Real host lives in GitHub environment secrets; the placeholder
-      above is documentation only.
+      Currently points at the lab workspace as a placeholder; flip to the
+      real production URL when prod is provisioned.
