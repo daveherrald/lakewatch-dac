@@ -12,11 +12,6 @@ PATTERNS = [
     # sequences and dim the brackets, which makes the redaction look broken.
     (re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+"), "REDACTED-USER"),
     (re.compile(r"s3://[A-Za-z0-9._-]+"), "s3://REDACTED-BUCKET"),
-    # Databricks workspace hosts. AWS form (dbc-<hex>-<hex>.cloud.databricks.com)
-    # and Azure form (adb-<digits>.<digits>.azuredatabricks.net) are
-    # reconnaissance for an attacker even though they aren't credentials.
-    (re.compile(r"dbc-[0-9a-f]+-[0-9a-f]+\.cloud\.databricks\.com"), "REDACTED-WORKSPACE.cloud.databricks.com"),
-    (re.compile(r"adb-[0-9]+\.[0-9]+\.azuredatabricks\.net"), "REDACTED-WORKSPACE.azuredatabricks.net"),
     # Databricks PAT and service-principal tokens.
     (re.compile(r"dapi[a-zA-Z0-9]{30,}"), "REDACTED-DATABRICKS-PAT"),
     (re.compile(r"dkea[a-zA-Z0-9]{30,}"), "REDACTED-DATABRICKS-TOKEN"),
