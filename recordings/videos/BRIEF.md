@@ -85,7 +85,7 @@ If the deck team wants to use the deep cut instead:
 
 If the deck team wants a tighter or differently-ordered cut, the source
 gifs are at `recordings/gifs/*.gif` in the public-once, now-private
-GitHub repo `daveherrald/lakewatch-detections`. The stitching scripts
+GitHub repo `daveherrald/lakewatch-dac`. The stitching scripts
 are in `recordings/bin/stitch.sh` (deep cut) and `recordings/bin/highlight.sh`
 (highlight reel). Both rebuild from gifs in seconds.
 

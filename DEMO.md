@@ -3,7 +3,7 @@
 This is the per-scene script for the videos that will land in the Claude
 Design deck. It assumes:
 
-- The `daveherrald/lakewatch-detections` repo is cloned locally and on
+- The `daveherrald/lakewatch-dac` repo is cloned locally and on
   `main` at a clean state.
 - The `lakewatch` CLI is authenticated to the lab workspace (profile
   `lakewatch-lab`).
@@ -206,7 +206,7 @@ make untracked-check ENV=lakewatch-lab
 `recordings/tapes/11-rollback.tape`
 
 ```bash
-gh pr revert <pr-number> --repo daveherrald/lakewatch-detections
+gh pr revert <pr-number> --repo daveherrald/lakewatch-dac
 gh pr merge --auto
 gh run watch                          # deploy-dev applies the previous version
 RULE_ID=$(command lakewatch list rule | grep "Impossible Travel" | awk '{print $2}')
@@ -235,7 +235,7 @@ gh pr list --state open --label demo --json number --jq '.[].number' \
   `bin/pty-run.py` from that repo into `recordings/bin/` here.
 - Browser scenes (CI checks, approval click) need a screen recorder, not
   VHS. Stitch into the same MP4 with ffmpeg.
-- Take fresh clones per take (`gh repo clone daveherrald/lakewatch-detections /tmp/dac-take-N`)
+- Take fresh clones per take (`gh repo clone daveherrald/lakewatch-dac /tmp/dac-take-N`)
   so the working tree is clean.
 
 ---
