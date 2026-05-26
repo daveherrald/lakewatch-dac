@@ -19,22 +19,11 @@ cd "$(dirname "$0")/.."
 existing_json=$(lakewatch --profile "$profile" list rule --output json || echo '{"items":[]}')
 existing=$(printf '%s' "$existing_json" \
            | jq -r '.items[]? | "\(.metadata.displayName)\t\(.metadata.name)"' || true)
-in_grace=$(printf '%s' "$existing_json" \
-           | python3 -c "
-import json, sys
-sys.path.insert(0, 'lib')
-import grace
-items = json.load(sys.stdin).get('items', [])
-policy = grace.load_policy()
-for it in items:
-    gs = grace.evaluate(it, policy)
-    if gs.in_grace:
-        print(it['metadata']['displayName'])
-")
+in_grace=$(printf '%s' "$existing_json" | python3 lib/_apply_helpers.py in-grace)
 
 upsert_one() {
   local yaml="$1" name display tmp out rc
-  display=$(python3 -c "import sys,yaml;print(yaml.safe_load(open('$yaml'))['metadata']['displayName'])")
+  display=$(python3 lib/_apply_helpers.py display "$yaml")
 
   if printf '%s\n' "$in_grace" | grep -Fxq "$display"; then
     echo "[skip] '$display' is in grace; preserving the workspace edit"
@@ -45,12 +34,7 @@ upsert_one() {
 
   if [ -n "$name" ]; then
     tmp=$(mktemp -t lakewatch-apply.XXXXXX.yaml)
-    python3 -c "
-import sys, yaml
-src = yaml.safe_load(open('$yaml'))
-src.setdefault('metadata', {})['name'] = '$name'
-yaml.safe_dump(src, open('$tmp','w'), sort_keys=False)
-"
+    python3 lib/_apply_helpers.py inject-name "$yaml" "$name" "$tmp"
     out=$(lakewatch --profile "$profile" apply "$tmp" 2>&1) || rc=$?
     rm -f "$tmp"
     # If the cached rl-* is stale (e.g., the rule was just deleted), the
@@ -82,10 +66,8 @@ fi
 
 # Snapshot post-apply versions so touch-check.py can spot UI edits later.
 # Only the rules this repo manages — other workspace rules are not our concern.
-managed_displays=$(find detections -name '*.yaml' -exec python3 -c "
-import sys, yaml
-print(yaml.safe_load(open(sys.argv[1]))['metadata']['displayName'])
-" {} \; | jq -R -s 'split("\n") | map(select(length > 0))')
+managed_displays=$(find detections -name '*.yaml' -exec python3 lib/_apply_helpers.py display {} \; \
+                   | jq -R -s 'split("\n") | map(select(length > 0))')
 
 state_file=".lakewatch/applied-versions.json"
 mkdir -p "$(dirname "$state_file")"
