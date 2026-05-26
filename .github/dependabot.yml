@@ -8,3 +8,12 @@ updates:
     commit-message:
       prefix: ci
       include: scope
+    # Major version bumps for GitHub Actions often carry breaking
+    # interface changes (e.g. upload-artifact v5+, marocchino v3).
+    # Take them deliberately by reading the upstream changelog and
+    # opening a manual PR, not via auto-PR. Security updates bypass
+    # this ignore list and still fire automatically.
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major
