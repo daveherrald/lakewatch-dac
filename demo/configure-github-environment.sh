@@ -8,7 +8,7 @@
 # Requires the gh CLI authenticated to a user with admin rights on the repo.
 set -euo pipefail
 
-REPO="${REPO:-daveherrald/lakewatch-detections}"
+REPO="${REPO:-daveherrald/lakewatch-dac}"
 ENV_NAME="production"
 
 owner=${REPO%/*}

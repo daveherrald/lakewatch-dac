@@ -1,4 +1,4 @@
-# Plan, lakewatch-detections
+# Plan, lakewatch-dac
 
 A reference Detection-as-Code repo for Lakewatch. Goal: every primitive a
 detection-engineering team would expect, modelled in real GitHub
