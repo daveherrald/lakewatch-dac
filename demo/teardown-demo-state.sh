@@ -8,10 +8,7 @@ cd "$(dirname "$0")/.."
 
 # Build the list of displayNames this repo manages, plus the rogue
 # rule the setup script seeds for the untracked-check scene.
-managed=$(find detections -name '*.yaml' -exec python3 -c "
-import sys, yaml
-print(yaml.safe_load(open(sys.argv[1]))['metadata']['displayName'])
-" {} \;)
+managed=$(find detections -name '*.yaml' -exec python3 lib/_apply_helpers.py display {} \;)
 managed=$(printf '%s\n%s' "$managed" "AdHoc: oncall-noisy-suppress-temp")
 
 while IFS= read -r name; do
